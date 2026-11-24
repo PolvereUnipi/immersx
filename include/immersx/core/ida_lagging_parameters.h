@@ -31,6 +31,7 @@ namespace ImmersX
     std::string  policy                          = "off";
     unsigned int operator_rebuild_every_n_solves = 0;
     std::string  gmres_tolerance_mode            = "ida_left";
+    bool         stale_alpha_tolerance           = true;
     double       gmres_fixed_relative_tolerance  = 1.e-8;
     std::string  no_iteration_correction         = "preconditioned_rhs";
     unsigned int absolute_iteration_cap          = 20;
@@ -76,6 +77,15 @@ namespace ImmersX
         "ida: ||b-Jx||_2 <= the tolerance IDA passes (over-solves) | fixed: "
         "||b-Jx||_2 <= tau ||b||_2",
         dealii::Patterns::Selection("ida_left|ida_forcing|ida|fixed"));
+      prm.add_parameter(
+        "Stale alpha tolerance",
+        stale_alpha_tolerance,
+        "ida_left only: the target of a lagged solve is sqrt(N) eps_L "
+        "min(1, r_s), r_s = alpha_s / alpha_seed (eq:stale-alpha-tol). With "
+        "a stale alpha, IDA's test on W M^-1 J W^-1 under-measures the error "
+        "of the correction by up to 1/r_s in the slow modes; the smaller eta "
+        "also enters m_hat, hence R1 and the alpha check of R4. false = IDA's "
+        "test unchanged (version left, T11).");
       prm.add_parameter("GMRES fixed relative tolerance",
                         gmres_fixed_relative_tolerance,
                         "tau of the fixed mode.",

@@ -317,6 +317,9 @@ namespace ImmersX
     static double
     theta_disk(const double r);
 
+    static double
+    alpha_ratio(const double alpha, const double alpha_seed);
+
     void
     build_operator(const double      t,
                    const VectorType &y,

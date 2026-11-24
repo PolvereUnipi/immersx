@@ -570,6 +570,70 @@ TEST(IDALaggingPolicy, BOTH_LeftModeMeetsIDAsLinearTest)
   EXPECT_NEAR(totals.eps_ratio_min, 1., 1.e-12);
 }
 
+// eq:stale-alpha-tol: with "Stale alpha tolerance" (default) a lagged
+// ida_left solve at r_s = alpha_s / alpha_seed < 1 meets IDA's test with
+// eps_L r_s, and needs more iterations than without; at r_s > 1 both are the
+// same solve.
+TEST(IDALaggingPolicy, BOTH_LeftModeTightensWithStaleAlpha)
+{
+  const double       eps_L = 1.e-3;
+  const unsigned int N     = ToySystem::n;
+  for (const double r_s : {.1, 2.})
+    {
+      unsigned int iterations[2];
+      for (const bool stale : {false, true})
+        {
+          SCOPED_TRACE("r_s " + std::to_string(r_s) +
+                       (stale ? ", stale alpha tolerance" : ", off"));
+          ToySystem system;
+          auto      knobs            = parameters("lag_always");
+          knobs.gmres_tolerance_mode = "ida_left";
+          EXPECT_TRUE(knobs.stale_alpha_tolerance); // the default
+          knobs.stale_alpha_tolerance = stale;
+          Policy::IDATolerance tolerance;
+          tolerance.ls_norm_factor = 1.;
+          Policy policy(knobs, tolerance, MPI_COMM_WORLD, system.operations());
+          policy.start();
+          for (unsigned int s = 0; s < 2; ++s)
+            {
+              const double t = .1 * s;
+              const auto   y = system.vector(1. + t);
+              const auto   r = system.vector(-1.);
+              system.state   = y;
+              policy.residual(t, y, y);
+              policy.setup_jacobian(t, y, y, s == 0 ? 1. : r_s);
+
+              Vector w;
+              system.weights(w);
+              const double wbar = w.l2_norm() / std::sqrt(double(N));
+              Vector       z(r);
+              policy.solve(r, z, eps_L / wbar);
+              if (s > 0)
+                {
+                  Vector d(r), Md(r);
+                  system.jacobian.vmult(d, z);
+                  d -= r;
+                  system.direct->solve(Md, d);
+                  Md.scale(w);
+                  const double factor = stale ? std::min(1., r_s) : 1.;
+                  EXPECT_LE(Md.l2_norm() / std::sqrt(double(N)),
+                            factor * eps_L * (1. + 1.e-6));
+                }
+            }
+          policy.finish();
+          const auto &totals = policy.totals();
+          EXPECT_EQ(totals.factorizations, 1u);
+          EXPECT_EQ(totals.lagged_solves, 1u);
+          EXPECT_GT(totals.gmres_iterations, 0u);
+          iterations[stale] = totals.gmres_iterations;
+        }
+      if (r_s < 1.)
+        EXPECT_GT(iterations[1], iterations[0]);
+      else
+        EXPECT_EQ(iterations[1], iterations[0]);
+    }
+}
+
 // ida_forcing and ida_left with eta >= 1, i.e. IDA's test already holds at
 // x = 0: a current factorization still returns M^{-1} b = J^{-1} b; a lagged
 // one returns 0 or M^{-1} b, as "No-iteration correction" selects, without

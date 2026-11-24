@@ -155,6 +155,20 @@ namespace ImmersX
 
 
 
+  // r = alpha / alpha_seed: 1 if both are 0, infinite if only alpha_seed is
+  // (a seed factorized at alpha = 0, e.g. by a steady initialization).
+  template <typename VectorType>
+  double
+  IDALaggingPolicy<VectorType>::alpha_ratio(const double alpha,
+                                            const double alpha_seed)
+  {
+    if (alpha_seed != 0.)
+      return alpha / alpha_seed;
+    return alpha == 0. ? 1. : std::numeric_limits<double>::infinity();
+  }
+
+
+
   template <typename VectorType>
   void
   IDALaggingPolicy<VectorType>::start(const std::string &header)
@@ -315,9 +329,7 @@ namespace ImmersX
     // scaled by the state drift. Sigma_l and Sigma_s are each measured from
     // their own seed, with that seed's weights: drifts relative to their
     // linearization points, which do not cancel across seeds.
-    seg.r       = seed.alpha != 0. ?
-                    seg.alpha / seed.alpha :
-                    (seg.alpha == 0. ? 1. : std::numeric_limits<double>::infinity());
+    seg.r       = alpha_ratio(seg.alpha, seed.alpha);
     seg.theta_D = theta_disk(seg.r);
     if (theta_pool > 0.)
       {
@@ -526,6 +538,14 @@ namespace ImmersX
             sys.WMb.scale(w);
             sys.r0     = sys.WMb.l2_norm();
             sys.target = std::sqrt(N) * sys.eps_L;
+            // eq:stale-alpha-tol: with a stale alpha (r_s < 1) IDA's test on
+            // W M^{-1} J W^{-1} under-measures ||W e|| by up to 1/r_s in the
+            // slow modes; tighten the target by min(1, r_s). Unchanged for
+            // r_s >= 1 and for a seed at alpha = 0 (r_s infinite). It is
+            // set before the decisions, so the smaller eta enters m_hat
+            // (R1 at both decision points, the alpha check of R4).
+            if (parameters.stale_alpha_tolerance)
+              sys.target *= std::min(1., alpha_ratio(ns.op_alpha, seed.alpha));
           }
       }
     else if (parameters.gmres_tolerance_mode == "ida")
@@ -906,6 +926,8 @@ namespace ImmersX
       << p.operator_rebuild_every_n_solves << "\n"
       << "#   GMRES tolerance mode            = " << p.gmres_tolerance_mode
       << "\n"
+      << "#   Stale alpha tolerance           = "
+      << (p.stale_alpha_tolerance ? "true" : "false") << "\n"
       << "#   GMRES fixed relative tolerance  = "
       << p.gmres_fixed_relative_tolerance << "\n"
       << "#   No-iteration correction         = " << p.no_iteration_correction
