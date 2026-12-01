@@ -559,7 +559,10 @@ namespace ImmersX
 
 
 
-  // Right-preconditioned GMRES without restart, x0 = 0.
+  // GMRES without restart, x0 = 0. ida_left (sys.left) solves the
+  // left-preconditioned, weighted system W M^{-1} J W^{-1} y = W M^{-1} b,
+  // y = W x, with the identity preconditioner; the other modes solve
+  // J M^{-1} z = b with right preconditioning, x = M^{-1} z.
   template <typename VectorType>
   typename IDALaggingPolicy<VectorType>::GmresResult
   IDALaggingPolicy<VectorType>::gmres(const VectorType  &b,
